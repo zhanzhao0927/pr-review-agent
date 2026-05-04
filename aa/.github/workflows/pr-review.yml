@@ -1,0 +1,83 @@
+name: PR Review Agent
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main, develop]
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get diff
+        id: diff
+        run: |
+          git fetch origin ${{ github.base_ref }} --depth=1
+          git diff origin/${{ github.base_ref }}...HEAD > /tmp/pr.diff
+          echo "changed_files=$(git diff origin/${{ github.base_ref }}...HEAD --name-only | wc -l)" >> $GITHUB_OUTPUT
+
+      - name: Detect changed file types
+        id: filetypes
+        run: |
+          EXTENSIONS=$(git diff origin/${{ github.base_ref }}...HEAD --name-only | grep -oE '\.[a-z]+$' | sort -u | tr '\n' ',' | sed 's/,$//')
+          echo "extensions=$EXTENSIONS" >> $GITHUB_OUTPUT
+
+      - name: Run PR Review Agent
+        id: review
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHANGED_FILES: ${{ steps.diff.outputs.changed_files }}
+          FILE_EXTENSIONS: ${{ steps.filetypes.outputs.extensions }}
+        run: |
+          chmod +x scripts/pr-review-agent.sh
+          scripts/pr-review-agent.sh
+
+      - name: Post review comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const reportPath = '/tmp/pr-review-report.md';
+            if (!fs.existsSync(reportPath)) {
+              console.log('No report generated, skipping comment.');
+              return;
+            }
+            const report = fs.readFileSync(reportPath, 'utf8');
+
+            const existingComments = await github.rest.issues.listComments({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+            });
+
+            const agentComment = existingComments.data.find(c =>
+              c.user.type === 'Bot' && c.body.includes('## PR Review Agent')
+            );
+
+            if (agentComment) {
+              await github.rest.issues.updateComment({
+                comment_id: agentComment.id,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: report,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: report,
+              });
+            }

@@ -1,0 +1,39 @@
+{
+  "version": "1.0.0",
+  "agent": {
+    "name": "PR Review Agent",
+    "description": "自动 PR 审查：diff 分析、编码规范、安全检测、逻辑摘要"
+  },
+  "rules": {
+    "max_file_lines": 400,
+    "max_function_lines": 60,
+    "max_complexity": 10
+  },
+  "security": {
+    "blocking": [
+      "sql_injection",
+      "hardcoded_secret",
+      "command_injection"
+    ],
+    "warning": [
+      "xss",
+      "path_traversal",
+      "eval_usage"
+    ]
+  },
+  "ignore_patterns": [
+    "*.lock",
+    "*.min.*",
+    "vendor/",
+    "node_modules/",
+    "dist/",
+    "build/",
+    ".next/"
+  ],
+  "severity_levels": {
+    "blocker": "必须修复方可合并",
+    "critical": "建议修复后合并",
+    "warning": "需人工确认",
+    "info": "仅供参考"
+  }
+}
